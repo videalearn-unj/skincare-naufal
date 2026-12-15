@@ -1,4 +1,3 @@
 window.SKINC_TRACKER = {
-  // Isi dengan alamat Worker ClassAI Router milikmu, diakhiri /api/saran
-  aiEndpoint: ""
+  aiEndpoint: "https://skincare-naufal-api.naufal-rania-games.workers.dev/api/saran"
 };
