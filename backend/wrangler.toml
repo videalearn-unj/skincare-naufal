@@ -1,0 +1,7 @@
+name = "skincare-naufal-api"
+main = "worker.mjs"
+compatibility_date = "2026-12-16"
+
+[vars]
+PAGES_ORIGIN = "https://videalearn-unj.github.io"
+CLASSAI_MODEL = "qwen3.7-plus"

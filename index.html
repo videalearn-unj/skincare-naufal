@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f1f2ec">
+  <meta name="description" content="Jadwal skincare dan catatan kondisi kulit harian Naufal.">
+  <title>Skincare Naufal</title>
+  <link rel="stylesheet" href="./app.css">
+  <script defer src="./config.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell top-inner">
+      <a class="brand" href="#jadwal"><span class="brand-icon" aria-hidden="true">✦</span> Skincare Naufal</a>
+      <nav aria-label="Bagian halaman"><a href="#jadwal">Jadwal</a><a href="#kondisi">Kondisi kulit</a><a href="#produk">Produk</a></nav>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-text">
+        <p class="hero-label">Rutinitas kulitmu</p>
+        <h1 id="page-title">Skincare<br>hari ini.</h1>
+        <p id="hero-date" class="hero-date"></p>
+      </div>
+      <div class="hero-art" aria-hidden="true"></div>
+    </section>
+    <section class="calendar panel" aria-labelledby="week-title">
+      <div class="calendar-heading">
+        <div><h2 id="week-title">Jadwal mingguan</h2><p id="week-label" class="muted"></p></div>
+        <div class="calendar-actions">
+          <button class="small-button icon-button" id="prev-week" type="button" aria-label="Minggu sebelumnya" title="Minggu sebelumnya">‹</button>
+          <button class="small-button" id="today-button" type="button">Hari ini</button>
+          <button class="small-button icon-button" id="next-week" type="button" aria-label="Minggu berikutnya" title="Minggu berikutnya">›</button>
+        </div>
+      </div>
+      <div class="days" id="day-buttons" aria-label="Pilih tanggal"></div>
+    </section>
+    <div class="main-grid">
+      <section id="jadwal" class="schedule" aria-labelledby="schedule-title">
+        <div class="section-head">
+          <div><h2 id="schedule-title">Checklist</h2><p id="selected-date" class="muted"></p></div>
+          <span id="progress" class="progress" aria-live="polite"></span>
+        </div>
+        <article class="routine panel">
+          <div class="routine-title morning-title"><span aria-hidden="true" class="routine-icon">☀</span><h3>Pagi</h3></div>
+          <div class="task-list" id="morning"></div>
+          <p class="routine-note" id="morning-note"></p>
+        </article>
+        <article class="routine panel">
+          <div class="routine-title night-title"><span aria-hidden="true" class="routine-icon">☾</span><h3>Malam</h3></div>
+          <div class="task-list" id="night"></div>
+          <p class="routine-note" id="night-note"></p>
+        </article>
+      </section>
+      <section id="kondisi" class="condition" aria-labelledby="condition-title">
+        <div class="section-head"><div><h2 id="condition-title">Kondisi kulit</h2><p id="form-date" class="muted"></p></div></div>
+        <div class="panel journal">
+          <form id="skin-form">
+            <div class="condition-fields" id="condition-fields"></div>
+            <label class="notes-label" for="skin-note">Catatan <span class="muted">(opsional)</span></label>
+            <textarea id="skin-note" rows="3" maxlength="700" placeholder="Contoh: pipi terasa ketarik setelah cuci muka."></textarea>
+          </form>
+          <p id="save-status" class="save-status" aria-live="polite"></p>
+        </div>
+        <aside class="advice" aria-labelledby="advice-title">
+          <div class="advice-heading"><span class="advice-icon" aria-hidden="true">✦</span><div><h3 id="advice-title">Saran hari ini</h3><p>Saran otomatis berbasis aturan</p></div></div>
+          <div id="advice-content" aria-live="polite"></div>
+          <div class="gemini-actions"><button type="button" id="ask-gemini" class="primary-button">Minta saran AI</button><p class="ai-note">Gunakan link aktivasi pribadimu. Pilihan kondisi dan produk dikirim ke penyedia AI saat tombol ditekan.</p><details id="ai-activation" class="ai-activation"><summary>Aktifkan AI di browser ini</summary><form id="activation-form"><label for="activation-link">Link aktivasi pribadi</label><input type="password" id="activation-link" autocomplete="off" spellcheck="false" placeholder="Tempel link aktivasi yang sudah kamu punya" required><button class="secondary-button" type="submit">Simpan aktivasi</button></form><p id="activation-status" class="ai-note" role="status"></p></details><p id="gemini-result" class="gemini-result" aria-live="polite"></p></div>
+          <div class="ai-actions">
+            <button type="button" id="copy-summary" class="secondary-button">Salin ringkasan untuk ChatGPT</button>
+            <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Buka ChatGPT</a>
+          </div>
+          <p class="ai-note" id="copy-status" aria-live="polite">Ringkasan berisi pilihan kondisi dan daftar produk. Catatan bebas tetap di sini.</p>
+          <textarea id="copy-fallback" hidden readonly rows="5" aria-label="Ringkasan untuk disalin"></textarea>
+        </aside>
+      </section>
+    </div>
+    <section class="panel history" aria-labelledby="history-title">
+      <div class="section-head"><div><h2 id="history-title">Riwayat kulit</h2><p class="muted">Pilih tanggal untuk membuka kembali catatan.</p></div></div>
+      <div id="history-list" class="history-list"></div>
+    </section>
+    <section class="panel products" id="produk" aria-labelledby="products-title">
+      <div class="section-head"><div><h2 id="products-title">Produkmu</h2><p class="muted">Produk yang dipakai untuk menyusun jadwal.</p></div></div>
+      <div class="settings">
+        <label for="avoskin-setting">Kemasan toner Avoskin<select id="avoskin-setting"><option value="separate">Niacinamide dan Vitamin C terpisah</option><option value="combined">Vitamin C + Niacinamide satu botol</option></select></label>
+        <label for="acid-setting">Varian AHA/BHA Skintific<select id="acid-setting"><option value="unknown">Belum yakin variannya</option><option value="peel">12% Acid Peeling Solution</option><option value="known">Varian lain yang sudah cocok</option></select></label>
+      </div>
+      <ul class="inventory" id="inventory"></ul>
+    </section>
+  </main>
+  <footer class="shell footer"><p>Catatan tersimpan di browser ini, tanpa sinkronisasi antarperangkat.</p><a href="https://www.aad.org/public/diseases/acne/skin-care/tips" target="_blank" rel="noopener noreferrer">Panduan perawatan kulit AAD</a></footer>
+</body>
+</html>

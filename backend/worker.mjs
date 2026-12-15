@@ -1,0 +1,221 @@
+const productNames = {
+  som: "Somethinc Gentle Cleanser",
+  sun: "Sunscreen SKIN1004",
+  hada: "Hada Labo Ultimate Moisturizing Face Wash",
+  cer: "Skintific 5X Ceramide Moisture Gel",
+  ha: "Toner Hyaluronic Acid Skintific",
+  cent: "Madagascar Centella Ampoule SKIN1004",
+  nia: "Toner Niacinamide Avoskin",
+  vit: "Toner Vitamin C Avoskin",
+  combo: "Toner Vitamin C + Niacinamide Avoskin",
+  ret: "Glad2Glow Peach Retinol Moisturizer",
+  dry: "Keringkan wajah",
+  mug: "Skintific Mugwort Clay Stick",
+  alaska: "Skintific Alaska Volcano Clay Stick",
+  acid: "AHA/BHA Skintific"
+};
+const labels = {
+  oil: { low: "ringan", mid: "sedang", high: "banyak" },
+  acne: { none: "tidak ada", few: "1–2", more: "3 atau lebih" },
+  irritation: { none: "tidak ada", mild: "ringan", strong: "jelas terasa" }
+};
+const reasonText = {
+  oil: "Pagi tetap ringan. Tambahkan pelembap tipis di pipi hanya jika terasa kering.",
+  acne: "Pantau jerawat baru di catatan harian dan hindari menambah beberapa bahan aktif sekaligus.",
+  irritation: "Jeda toner aktif, retinol, AHA/BHA, dan masker sampai kulit terasa nyaman.",
+  stable: "Kenalkan satu produk baru setiap kali agar kamu mudah memantau reaksi kulit."
+};
+const noCache = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+const json = (value, status = 200) => new Response(JSON.stringify(value), {
+  status, headers: { ...noCache, "content-type": "application/json; charset=utf-8" }
+});
+
+function prepare(body) {
+  const values = Object.fromEntries(Object.entries(labels).map(([key, options]) => [
+    key, Object.hasOwn(options, body[key]) ? options[body[key]] : "belum diisi"
+  ]));
+  if (Object.values(values).every((value) => value === "belum diisi")) return null;
+  const list = Array.isArray(body.plan)
+    ? [...new Set(body.plan.filter((key) => typeof key === "string" && Object.hasOwn(productNames, key)))].slice(0, 6)
+    : [];
+  const irritated = ["ringan", "jelas terasa"].includes(values.irritation);
+  const hasActive = list.some((key) => ["nia","vit","combo","ret","mug","alaska","acid"].includes(key));
+  const acidUnknown = list.includes("acid") && body.acid !== "known";
+  const wrongMix = list.filter((key) => ["nia","vit","combo","ret","mug","alaska","acid"].includes(key)).length > 1;
+  const allowed = irritated || acidUnknown || wrongMix || !list.length ? ["gentle"] : ["scheduled", "gentle"];
+  const allowedFocus = irritated ? ["irritation"] : ["oil", "acne", "stable"];
+  const avoskin = body.avoskin === "combined" ? ["combo"] : ["nia", "vit"];
+  const inventory = ["som","sun","hada","cer","ha","cent","ret","mug","alaska","acid",...avoskin]
+    .map((key) => productNames[key]);
+  return { values, list, allowed, allowedFocus, hasActive, inventory };
+}
+
+function formatAdvice(input, action, focus) {
+  const used = input.allowed.includes(action) ? action : "gentle";
+  const reason = input.allowedFocus.includes(focus) ? focus : input.allowedFocus[0];
+  const ids = used === "gentle" ? ["hada", "cer"] : input.list;
+  const routine = ids.map((id) => productNames[id]).join(" → ");
+  const heading = used === "gentle" ? "Rutinitas lembut malam ini" : "Ikuti jadwal malam ini";
+  const tip = input.values.acne === "3 atau lebih"
+    ? "\n\nJika jerawat makin nyeri, dalam, atau meninggalkan bekas, pertimbangkan konsultasi dokter kulit."
+    : "";
+  return heading + "\n" + routine + "\n\n" + reasonText[reason] + tip;
+}
+
+async function hasGeminiAccess(request, env) {
+  if (!env.GEMINI_ACCESS_SHA256) return false;
+  const token = request.headers.get("x-skincare-access") ?? "";
+  if (!/^[a-zA-Z0-9_-]{43}$/.test(token) || !/^[0-9a-f]{64}$/.test(env.GEMINI_ACCESS_SHA256)) return false;
+  const data = new TextEncoder().encode(token);
+  const encoded = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  const expected = env.GEMINI_ACCESS_SHA256.match(/../g).map((pair) => Number.parseInt(pair, 16));
+  let mismatch = 0;
+  for (let i = 0; i < encoded.length; i++) mismatch |= encoded[i] ^ expected[i];
+  return mismatch === 0;
+}
+
+async function suggest(request, env) {
+  if (request.method !== "POST") return json({ error: "Gunakan tombol saran Gemini." }, 405);
+  if (!env.CLASSAI_API_KEY && !env.GEMINI_API_KEY) {
+    return json({ error: "AI belum aktif. Simpan kunci penyedia AI sebagai secret server." }, 503);
+  }
+  if (!await hasGeminiAccess(request, env)) {
+    return json({ error: "Buka link aktivasi AI pribadimu sekali di browser ini. Saran otomatis tetap bisa dipakai." }, 401);
+  }
+  if (!request.headers.get("content-type")?.startsWith("application/json")) return json({ error: "Data kondisi tidak dapat dibaca." }, 415);
+  if (Number(request.headers.get("content-length") ?? "0") > 5000) return json({ error: "Data terlalu panjang." }, 413);
+  let input;
+  try {
+    const body = await request.text();
+    if (body.length > 5000) return json({ error: "Data terlalu panjang." }, 413);
+    input = prepare(JSON.parse(body));
+  } catch {
+    return json({ error: "Data kondisi tidak dapat dibaca." }, 400);
+  }
+  if (!input) return json({ error: "Isi setidaknya satu pilihan kondisi kulit." }, 400);
+  const prompt = {
+    jenis_kulit: "Kombinasi, sensitif, mudah berjerawat",
+    kondisi: input.values,
+    produk: input.inventory,
+    jadwal_malam: input.list.map((id) => productNames[id]),
+    ada_bahan_aktif_malam_ini: input.hasActive
+  };
+  if (env.CLASSAI_API_KEY) return suggestClassAi(input, prompt, env);
+  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      signal: AbortSignal.timeout(18000),
+      headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text:
+          "Pilih saran skincare nonmedis dari pilihan JSON yang diizinkan. Jangan mendiagnosis. Pilih gentle saat kondisi atau toleransi meragukan, terutama jika jerawat baru bertambah dan jadwal memuat produk aktif. Pilih scheduled hanya saat kondisi mendukung rutinitas yang sudah diberikan. Pilih focus yang paling relevan dengan catatan hari ini." }] },
+        contents: [{ role: "user", parts: [{ text: JSON.stringify(prompt) }] }],
+        generationConfig: {
+          maxOutputTokens: 520,
+          responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: {
+            action: { type: "STRING", enum: input.allowed },
+            focus: { type: "STRING", enum: input.allowedFocus }
+          }, required: ["action", "focus"] }
+        }
+      })
+    });
+    if (!response.ok) {
+      const errors = {
+        400: "Gemini menolak konfigurasi saat ini. Periksa API key dan akses model di Google AI Studio.",
+        401: "API key Gemini belum bisa digunakan.",
+        403: "API key Gemini belum mendapat akses.",
+        429: "Kuota Gemini sedang habis atau permintaan terlalu banyak. Coba lagi nanti."
+      };
+      return json({ error: errors[response.status] ?? "Gemini sedang tidak tersedia." }, 502);
+    }
+    const output = await response.json();
+    const content = output.candidates?.[0]?.content?.parts?.filter((part) => !part.thought)
+      .map((part) => part.text ?? "").join("");
+    if (!content) return json({ error: "Gemini belum menghasilkan saran. Saran otomatis tetap bisa digunakan." }, 502);
+    const model = JSON.parse(content);
+    return json({ suggestion: formatAdvice(input, model.action, model.focus), provider: "Gemini" });
+  } catch {
+    return json({ error: "Gemini belum merespons. Saran otomatis tetap bisa digunakan." }, 502);
+  }
+}
+
+async function suggestClassAi(input, prompt, env) {
+  const endpoint = "https://router.classai.id/v1/chat/completions";
+  const model = env.CLASSAI_MODEL || "qwen3.7-plus";
+  const rules = [
+    "Pilih saran skincare nonmedis. Jangan mendiagnosis atau menambah produk.",
+    "Pilih gentle bila kulit perih, toleransi meragukan, atau jerawat bertambah saat ada produk aktif.",
+    "Balas hanya JSON dengan dua properti string, action dan focus.",
+    "Pilihan action: " + input.allowed.join(", ") + ". Pilihan focus: " + input.allowedFocus.join(", ") + "."
+  ].join(" ");
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      signal: AbortSignal.timeout(25000),
+      headers: { "content-type": "application/json", authorization: "Bearer " + env.CLASSAI_API_KEY },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: rules }, { role: "user", content: JSON.stringify(prompt) }],
+        max_tokens: 800
+      })
+    });
+    if (!response.ok) {
+      const errors = {
+        400: "ClassAI menolak konfigurasi permintaan.",
+        401: "ClassAI menolak API key. Periksa atau ganti key di Dashboard ClassAI.",
+        402: "Saldo kredit atau kuota paket ClassAI belum mencukupi.",
+        403: "ClassAI belum memberi akses ke API atau model ini.",
+        404: "Model ClassAI yang dipilih tidak tersedia.",
+        429: "Batas penggunaan ClassAI tercapai. Coba lagi setelah kuota tersedia."
+      };
+      return json({ error: errors[response.status] ?? "ClassAI Router sedang tidak tersedia.", upstream_status: response.status }, 502);
+    }
+    const result = await response.json();
+    const content = result.choices?.[0]?.message?.content;
+    const match = typeof content === "string" && content.match(/\{[\s\S]*?\}/);
+    if (!match) return json({ error: "ClassAI belum menghasilkan format saran yang bisa dibaca." }, 502);
+    const choice = JSON.parse(match[0]);
+    return json({ suggestion: formatAdvice(input, choice.action, choice.focus), provider: "ClassAI Router" });
+  } catch {
+    return json({ error: "ClassAI belum merespons. Saran otomatis tetap bisa digunakan." }, 502);
+  }
+}
+
+async function handleSuggestion(request, env) {
+  const origin = request.headers.get("origin") ?? "";
+  const site = request.headers.get("sec-fetch-site");
+  const crossOrigin = site === "cross-site" || site === "same-site" ||
+    (origin && site !== "same-origin" && origin !== new URL(request.url).origin);
+  if (!crossOrigin) return suggest(request, env);
+  if (!env.PAGES_ORIGIN || origin !== env.PAGES_ORIGIN) return json({ error: "Asal situs tidak diizinkan." }, 403);
+
+  const cors = { "access-control-allow-origin": origin, vary: "Origin" };
+  if (request.method === "OPTIONS") {
+    if (request.headers.get("access-control-request-method") !== "POST") {
+      return json({ error: "Metode tidak diizinkan." }, 405);
+    }
+    return new Response(null, { status: 204, headers: {
+      ...cors,
+      "access-control-allow-methods": "POST",
+      "access-control-allow-headers": "Content-Type, X-Skincare-Access",
+      "access-control-max-age": "3600"
+    } });
+  }
+  if (!request.headers.has("x-skincare-access") || !env.GEMINI_ACCESS_SHA256) {
+    const response = json({ error: "Aktifkan AI dengan link pribadi di browser ini." }, 401);
+    for (const [key, value] of Object.entries(cors)) response.headers.set(key, value);
+    return response;
+  }
+  const response = await suggest(request, env);
+  for (const [key, value] of Object.entries(cors)) response.headers.set(key, value);
+  return response;
+}
+
+export default {
+  async fetch(request, env = {}) {
+    if (new URL(request.url).pathname === "/api/saran") return handleSuggestion(request, env);
+    return json({ error: "Halaman tidak ditemukan." }, 404);
+  }
+};
