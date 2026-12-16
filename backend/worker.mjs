@@ -141,15 +141,47 @@ async function suggest(request, env) {
   }
 }
 
+// Urutan pemakaian; hasil AI selalu disusun ulang mengikuti daftar ini.
+const stepOrder = ["som","hada","dry","mug","alaska","acid","nia","vit","combo","ha","cent","ret","cer"];
+const calmSteps = ["som","hada","dry","ha","cent","cer"];
+
+// Bahan aktif hanya boleh dipakai bila memang ada di jadwal malam ini dan kulit mendukung.
+function allowedSteps(input) {
+  return input.allowed.includes("scheduled") ? [...new Set([...calmSteps, ...input.list])] : calmSteps;
+}
+
+function buildAdvice(input, reply) {
+  const note = typeof reply?.note === "string" ? reply.note.replace(/[*#`]/g, "").trim().slice(0, 700) : "";
+  if (!note) return null;
+  const options = allowedSteps(input);
+  const chosen = Array.isArray(reply.routine) ? reply.routine.filter((id) => options.includes(id)) : [];
+  let steps = stepOrder.filter((id) => chosen.includes(id));
+  if (steps.includes("som")) steps = steps.filter((id) => id !== "hada");
+  if (!steps.length) steps = ["hada", "cer"];
+  if (!steps.includes("cer") && !steps.includes("ret")) steps.push("cer");
+  const parts = ["Saran untuk malam ini\n" + steps.map((id) => productNames[id]).join(" → "), note];
+  if (input.hasActive && !input.allowed.includes("scheduled")) parts.push("Bahan aktif di jadwal malam ini dijeda dulu.");
+  if (input.allowedFocus.includes("irritation")) parts.push(reasonText.irritation);
+  if (input.values.acne === "3 atau lebih") {
+    parts.push("Jika jerawat makin nyeri, dalam, atau meninggalkan bekas, pertimbangkan konsultasi dokter kulit.");
+  }
+  return parts.join("\n\n");
+}
+
 async function suggestClassAi(input, prompt, env) {
   const endpoint = "https://router.classai.id/v1/chat/completions";
   const model = env.CLASSAI_MODEL || "qwen3.7-plus";
+  const options = allowedSteps(input);
   const rules = [
-    "Pilih saran skincare nonmedis. Jangan mendiagnosis atau menambah produk.",
-    "Pilih gentle bila kulit perih, toleransi meragukan, atau jerawat bertambah saat ada produk aktif.",
-    "Balas hanya JSON dengan dua properti string, action dan focus.",
-    "Pilihan action: " + input.allowed.join(", ") + ". Pilihan focus: " + input.allowedFocus.join(", ") + "."
+    "Kamu asisten rutinitas skincare nonmedis. Tulis dalam Bahasa Indonesia yang santai dan jelas.",
+    "Susun rutinitas malam dan catatan yang spesifik untuk tingkat minyak, jerawat, dan iritasi hari ini.",
+    "Jangan mendiagnosis. Jangan menyebut obat, produk, atau bahan di luar daftar pilihan.",
+    "Pakai paling banyak satu pembersih. Kurangi bahan aktif bila toleransi meragukan.",
+    "Balas hanya JSON: {\"routine\": [kode], \"note\": \"2 sampai 4 kalimat berisi alasan dan hal yang dipantau\"}.",
+    "Tulis nama produk di note, bukan kodenya. Kode yang boleh dipakai di routine: " +
+      options.map((id) => id + " = " + productNames[id]).join("; ") + "."
   ].join(" ");
+  const context = { jenis_kulit: prompt.jenis_kulit, kondisi: prompt.kondisi, jadwal_malam: prompt.jadwal_malam };
   try {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -157,8 +189,8 @@ async function suggestClassAi(input, prompt, env) {
       headers: { "content-type": "application/json", authorization: "Bearer " + env.CLASSAI_API_KEY },
       body: JSON.stringify({
         model,
-        messages: [{ role: "system", content: rules }, { role: "user", content: JSON.stringify(prompt) }],
-        max_tokens: 800
+        messages: [{ role: "system", content: rules }, { role: "user", content: JSON.stringify(context) }],
+        max_tokens: 1200
       })
     });
     if (!response.ok) {
@@ -174,10 +206,10 @@ async function suggestClassAi(input, prompt, env) {
     }
     const result = await response.json();
     const content = result.choices?.[0]?.message?.content;
-    const match = typeof content === "string" && content.match(/\{[\s\S]*?\}/);
-    if (!match) return json({ error: "ClassAI belum menghasilkan format saran yang bisa dibaca." }, 502);
-    const choice = JSON.parse(match[0]);
-    return json({ suggestion: formatAdvice(input, choice.action, choice.focus), provider: "ClassAI Router" });
+    const match = typeof content === "string" && content.match(/\{[\s\S]*\}/);
+    const suggestion = match ? buildAdvice(input, JSON.parse(match[0])) : null;
+    if (!suggestion) return json({ error: "ClassAI belum menghasilkan format saran yang bisa dibaca." }, 502);
+    return json({ suggestion, provider: "ClassAI Router" });
   } catch {
     return json({ error: "ClassAI belum merespons. Saran otomatis tetap bisa digunakan." }, 502);
   }
