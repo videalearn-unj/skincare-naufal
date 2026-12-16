@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./app.css">
   <script defer src="./config.js"></script>
   <script defer src="./app.js"></script>
+  <script defer src="./chat.js"></script>
 </head>
 <body>
   <header class="top">
@@ -68,6 +69,15 @@
           <div class="advice-heading"><span class="advice-icon" aria-hidden="true">✦</span><div><h3 id="advice-title">Saran hari ini</h3><p>Saran otomatis berbasis aturan</p></div></div>
           <div id="advice-content" aria-live="polite"></div>
           <div class="gemini-actions"><button type="button" id="ask-gemini" class="primary-button">Minta saran AI</button><p class="ai-note">Gunakan link aktivasi pribadimu. Pilihan kondisi dan produk dikirim ke penyedia AI saat tombol ditekan.</p><details id="ai-activation" class="ai-activation"><summary>Aktifkan AI di browser ini</summary><form id="activation-form"><label for="activation-link">Link aktivasi pribadi</label><input type="password" id="activation-link" autocomplete="off" spellcheck="false" placeholder="Tempel link aktivasi yang sudah kamu punya" required><button class="secondary-button" type="submit">Simpan aktivasi</button></form><p id="activation-status" class="ai-note" role="status"></p></details><p id="gemini-result" class="gemini-result" aria-live="polite"></p></div>
+          <div class="chat">
+            <h4>Tanya AI</h4>
+            <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div>
+            <form id="chat-form">
+              <textarea id="chat-input" rows="2" maxlength="500" required aria-label="Pertanyaan untuk AI" placeholder="Contoh: boleh nggak retinol dipakai bareng niacinamide?"></textarea>
+              <div class="ai-actions"><button type="submit" id="chat-send" class="primary-button">Kirim</button><button type="button" id="chat-clear" class="secondary-button">Hapus obrolan</button></div>
+            </form>
+            <p id="chat-status" class="ai-note" role="status">Pesan yang kamu ketik dikirim ke ClassAI. Obrolan hilang saat halaman ditutup.</p>
+          </div>
           <div class="ai-actions">
             <button type="button" id="copy-summary" class="secondary-button">Salin ringkasan untuk ChatGPT</button>
             <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Buka ChatGPT</a>

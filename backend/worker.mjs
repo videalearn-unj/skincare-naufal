@@ -215,12 +215,70 @@ async function suggestClassAi(input, prompt, env) {
   }
 }
 
-async function handleSuggestion(request, env) {
+async function chat(request, env) {
+  if (request.method !== "POST") return json({ error: "Gunakan kolom chat." }, 405);
+  if (!env.CLASSAI_API_KEY) return json({ error: "Chat AI belum aktif di server." }, 503);
+  if (!await hasGeminiAccess(request, env)) return json({ error: "Aktifkan AI dengan link pribadi di browser ini." }, 401);
+  if (!request.headers.get("content-type")?.startsWith("application/json")) return json({ error: "Pesan tidak dapat dibaca." }, 415);
+
+  let body;
+  try {
+    const raw = await request.text();
+    if (raw.length > 14000) return json({ error: "Obrolan terlalu panjang. Hapus obrolan lalu coba lagi." }, 413);
+    body = JSON.parse(raw);
+  } catch {
+    return json({ error: "Pesan tidak dapat dibaca." }, 400);
+  }
+  const messages = (Array.isArray(body?.messages) ? body.messages : []).slice(-10)
+    .filter((m) => (m?.role === "user" || m?.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .map((m) => ({ role: m.role, content: m.content.slice(0, m.role === "user" ? 500 : 900) }));
+  if (messages.at(-1)?.role !== "user") return json({ error: "Tulis pertanyaanmu dulu." }, 400);
+
+  const conditions = Object.entries(labels)
+    .map(([key, options]) => key + ": " + (Object.hasOwn(options, body[key]) ? options[body[key]] : "belum diisi"));
+  const tonight = (Array.isArray(body.plan) ? body.plan : [])
+    .filter((id) => typeof id === "string" && Object.hasOwn(productNames, id)).slice(0, 6);
+  const rules = [
+    "Kamu teman ngobrol soal skincare untuk Naufal, kulit kombinasi, sensitif, dan mudah berjerawat.",
+    "Jawab dalam Bahasa Indonesia yang santai, singkat (maksimal 5 kalimat), tanpa format markdown.",
+    "Hanya bahas perawatan kulit; tolak topik lain dengan sopan. Jangan mendiagnosis atau meresepkan obat.",
+    "Jangan menyarankan membeli produk di luar daftar. Jangan gabungkan retinol dengan eksfolian atau masker dalam satu malam.",
+    "Bila kulit perih, sarankan jeda bahan aktif. Bila keluhan berat atau menetap, sarankan dokter kulit.",
+    "Produk yang dimiliki: " + Object.values(productNames).join("; ") + ".",
+    "Kondisi hari ini: " + conditions.join(", ") + ".",
+    "Jadwal malam ini: " + (tonight.map((id) => productNames[id]).join(", ") || "belum ada") + "."
+  ].join(" ");
+
+  try {
+    const response = await fetch("https://router.classai.id/v1/chat/completions", {
+      method: "POST",
+      signal: AbortSignal.timeout(25000),
+      headers: { "content-type": "application/json", authorization: "Bearer " + env.CLASSAI_API_KEY },
+      body: JSON.stringify({
+        model: env.CLASSAI_MODEL || "qwen3.7-plus",
+        messages: [{ role: "system", content: rules }, ...messages],
+        max_tokens: 1200
+      })
+    });
+    if (!response.ok) {
+      const errors = { 401: "ClassAI menolak API key.", 402: "Saldo atau kuota ClassAI belum mencukupi.", 429: "Batas penggunaan ClassAI tercapai. Coba lagi nanti." };
+      return json({ error: errors[response.status] ?? "ClassAI Router sedang tidak tersedia." }, 502);
+    }
+    const content = (await response.json()).choices?.[0]?.message?.content;
+    const reply = typeof content === "string" ? content.replace(/\*\*|^#+\s*/gm, "").trim().slice(0, 1500) : "";
+    if (!reply) return json({ error: "ClassAI belum menjawab. Coba kirim lagi." }, 502);
+    return json({ reply });
+  } catch {
+    return json({ error: "ClassAI belum merespons. Coba kirim lagi." }, 502);
+  }
+}
+
+async function handleApi(request, env, handler) {
   const origin = request.headers.get("origin") ?? "";
   const site = request.headers.get("sec-fetch-site");
   const crossOrigin = site === "cross-site" || site === "same-site" ||
     (origin && site !== "same-origin" && origin !== new URL(request.url).origin);
-  if (!crossOrigin) return suggest(request, env);
+  if (!crossOrigin) return handler(request, env);
   if (!env.PAGES_ORIGIN || origin !== env.PAGES_ORIGIN) return json({ error: "Asal situs tidak diizinkan." }, 403);
 
   const cors = { "access-control-allow-origin": origin, vary: "Origin" };
@@ -240,14 +298,16 @@ async function handleSuggestion(request, env) {
     for (const [key, value] of Object.entries(cors)) response.headers.set(key, value);
     return response;
   }
-  const response = await suggest(request, env);
+  const response = await handler(request, env);
   for (const [key, value] of Object.entries(cors)) response.headers.set(key, value);
   return response;
 }
 
 export default {
   async fetch(request, env = {}) {
-    if (new URL(request.url).pathname === "/api/saran") return handleSuggestion(request, env);
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/saran") return handleApi(request, env, suggest);
+    if (pathname === "/api/chat") return handleApi(request, env, chat);
     return json({ error: "Halaman tidak ditemukan." }, 404);
   }
 };

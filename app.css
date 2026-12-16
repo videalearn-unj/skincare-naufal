@@ -151,6 +151,13 @@ select { appearance: none; display: block; min-width: 0; width: 100%; min-height
 .gemini-actions { margin-top: 13px; padding-top: 12px; border-top: 1px solid #485170; }
 .gemini-result { white-space: pre-wrap; line-height: 1.5; margin: 10px 0 0; }
 .gemini-result:empty { display: none; }
+.chat { margin-top: 13px; padding-top: 12px; border-top: 1px solid #485170; }
+.chat h4 { margin: 0 0 8px; font-size: 1rem; }
+.chat-log { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; margin-bottom: 8px; }
+.chat-log:empty { display: none; }
+.chat-bubble { margin: 0; padding: 8px 11px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; max-width: 90%; flex-shrink: 0; }
+.chat-user { align-self: flex-end; background: var(--lime); color: #202c16; }
+.chat-assistant { align-self: flex-start; background: #2a3463; color: #eff2ff; }
 .secondary-button { border: 1px solid #6c779e; color: #eff2ff; background: transparent; border-radius: 10px; min-height: 42px; padding: 7px 10px; font-size: .88rem; }
 .secondary-button:hover { background: #333f67; }
 
